@@ -62,7 +62,7 @@ def upgrade() -> None:
     for etype, domain, desc, payload_schema, entity_roles in SCHEMAS:
         op.execute(
             f"""INSERT INTO event_schemas (type, domain, description, payload_schema, entity_roles)
-            VALUES ('{etype}', '{domain}', '{desc}', '{payload_schema}'::jsonb, ARRAY{entity_roles})
+            VALUES ('{etype}', '{domain}', '{desc}', '{payload_schema}'::jsonb, ARRAY{entity_roles}::text[])
             ON CONFLICT (type) DO NOTHING"""
         )
 

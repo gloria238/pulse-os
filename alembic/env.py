@@ -16,7 +16,7 @@ from pulse.db import Base
 
 target_metadata = Base.metadata
 
-config.set_main_option("sqlalchemy.url", settings.POSTGRES_URL.replace("+asyncpg", ""))
+config.set_main_option("sqlalchemy.url", settings.POSTGRES_URL)
 
 
 def run_migrations_offline() -> None:

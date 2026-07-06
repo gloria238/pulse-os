@@ -68,5 +68,38 @@ For multi-step tasks, state a brief plan:
 3. [Step] → verify: [check]
 Strong success criteria let you loop independently. Weak criteria ("make it work") require constant clarification.
 
+---
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+## v0.2 技术栈速查
+
+| 层 | 技术 | 关键配置 |
+|---|---|---|
+| API | FastAPI 0.111 + Uvicorn | lifespan 模式启动 WebSocket + Qdrant |
+| ORM | SQLAlchemy 2.0 async + Alembic | 连接池 20，asyncpg 驱动 |
+| DB | PostgreSQL 16 | `wal_level=logical`，max_connections=20 |
+| 队列 | RQ 1.16 + Redis 7 | `pulse-default` 队列，`enqueue_in` 延迟调度 |
+| AI 聊天 | DeepSeek v4-pro / v4-flash | `openai.AsyncOpenAI`，`https://api.deepseek.com` |
+| AI Embedding | SiliconFlow Qwen3-Embedding-4B | dim=1024，`https://api.siliconflow.cn/v1` |
+| 向量库 | Qdrant 1.9 | collection `pulse_events`，COSINE 距离 |
+| 图编排 | LangGraph 0.5.3 | StateGraph 4 节点，`graph.ainvoke()` |
+| 定时任务 | APScheduler 3.10 | 独立 scheduler 容器，Redis 锁防重 |
+| WebSocket | FastAPI 原生 + Redis Pub/Sub | `psubscribe` pattern 订阅 |
+| 前端 | Next.js 14 + shadcn/ui + Tailwind | `@/*` 路径别名，Zinc 色调 |
+
+### v0.2 AI 模型分配
+
+| 模型 | 用途 |
+|------|------|
+| `deepseek-v4-pro` | Planning Node 1 (goal_decomposer)、Node 4 (plan_assembler) |
+| `deepseek-v4-flash` | Planning Node 2 (task_generator)、Node 3 (prioritizer)、Assessment AI、Context Compiler |
+| `Qwen/Qwen3-Embedding-4B` | 语义搜索 Embedding（SiliconFlow，dimensions=1024） |
+
+### v0.2 关键设计约定
+
+- **`asyncio.run()` 桥接模式**：RQ Worker 入口是 sync 函数，内部 `asyncio.run()` 调用 async 服务
+- **`queue.enqueue_in` 延迟调度**：不用 `time.sleep`，避免阻塞 Worker 线程
+- **Context 质量判断在入队前**：不在 RQ Job 内部 sleep 等待
+- **Plan 超时 writeback 在 `finally` 块**：`idx_plans_entity_active` 唯一索引不能被僵尸 Plan 阻塞
+- **`psubscribe` 不是 `subscribe`**：Redis pattern 订阅用 `psubscribe`，消息类型是 `pmessage`
+- **`decision_outcomes.context_id` 可为 NULL**：Task 完成时可能无 Context
+- **RLS 未启用**：保持显式 `WHERE tenant_id`，连接池隔离方案待日后专项

@@ -23,7 +23,7 @@ class Event(Base):
     domain: Mapped[str] = mapped_column(String(50), nullable=False)
     entities: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
     payload: Mapped[dict] = mapped_column(JSONB, nullable=False)
-    metadata: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    event_metadata: Mapped[dict] = mapped_column("metadata", JSONB, nullable=False, default=dict)
 
     __table_args__ = (
         Index("idx_events_tenant_occurred", "tenant_id", "occurred_at"),

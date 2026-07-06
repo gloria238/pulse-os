@@ -2,11 +2,11 @@
 
 ## 概述
 
-Pulse OS 是一个 **信息上下文引擎 (Information Context Engine)**。它从多个数据源摄取事件，用 AI 评估每个事件的业务相关性，然后为每个实体（人、公司、项目等）编译一份可读的上下文摘要。
+Pulse OS 是一个 **信息上下文引擎 → 决策系统**。v0.1 实现了从 Event 到 Context 的信息收口，v0.2 跨越到从 Context 到 Plan 的决策生成，并建立了信号到进化的完整闭环。
 
-核心问题它要解决：**"关于这个实体，现在我应该知道什么？"**
+**核心问题**：v0.1 回答"关于这个实体，现在我应该知道什么？"；v0.2 回答"基于这些信息，我应该做什么？"
 
-## 架构图
+## 架构图 (v0.2)
 
 ```
                     ┌─────────────────┐
@@ -16,178 +16,181 @@ Pulse OS 是一个 **信息上下文引擎 (Information Context Engine)**。它�
                     └────────┬────────┘
                              │ POST /webhook/{source_type}
                              ▼
-┌──────────────────────────────────────────────────────────────┐
-│                     Pulse OS (FastAPI)                        │
-│                                                               │
-│  ┌─────────┐   ┌──────────┐   ┌───────────┐                 │
-│  │ Ingest  │──▶│Normalizer│──▶│ events    │                 │
-│  │ (dedup) │   │per source│   │ (INSERT)  │                 │
-│  └─────────┘   └──────────┘   └─────┬─────┘                 │
-│                                      │ 事务提交后              │
-│                              ┌───────▼──────┐                │
-│                              │   RQ Queue    │                │
-│                              │pulse-default  │                │
-│                              └───┬───┬───────┘                │
-│                     ┌────────────┘   └──────────┐             │
-│                     ▼                            ▼             │
-│  ┌──────────────────────┐     ┌───────────────────────┐      │
-│  │ Assessment Engine    │     │ Entity Index Manager   │      │
-│  │                      │     │                        │      │
-│  │ 1. system (rule)     │     │ - upsert index entry   │      │
-│  │ 2. AI (DeepSeek)     │     │ - mark context stale   │      │
-│  └──────────┬───────────┘     └───────────┬───────────┘      │
-│             │                             │                    │
-│             ▼                             ▼ (on GET /contexts) │
-│  ┌──────────────────┐    ┌────────────────────────────┐       │
-│  │ assessments (DB) │    │ Context Compiler             │       │
-│  └──────────────────┘    │                              │       │
-│                          │ Redis Lock → pull events +   │       │
-│                          │ assessments → AI summary     │       │
-│                          │ → archive old → insert new   │       │
-│                          └──────────────┬───────────────┘       │
-│                                         │                       │
-│  ┌──────────────────────┐               │                       │
-│  │ Workflow Projector   │               │                       │
-│  │ (on *.workflow.*)    │               │                       │
-│  │ → workflow_runs/steps│               │                       │
-│  └──────────────────────┘               │                       │
-│                                         ▼                       │
-│                              ┌──────────────────┐               │
-│                              │ contexts (DB)     │               │
-│                              │ + decision_outcomes│              │
-│                              └──────────────────┘               │
-└──────────────────────────────────────────────────────────────┘
-                             │
-                             ▼
-                    ┌─────────────────┐
-                    │  Next.js 前端   │
-                    │  GET /entities  │
-                    │  GET /contexts  │
-                    │  POST /outcomes │
-                    └─────────────────┘
+┌──────────────────────────────────────────────────────────────────────┐
+│                     Pulse OS (FastAPI)                                │
+│                                                                       │
+│  ┌─────────┐   ┌──────────┐   ┌───────────┐                         │
+│  │ Ingest  │──▶│Normalizer│──▶│ events    │                         │
+│  │ (dedup) │   │per source│   │ (INSERT)  │                         │
+│  └─────────┘   └──────────┘   └─────┬─────┘                         │
+│                                      │ 事务提交后                      │
+│                              ┌───────▼──────┐                        │
+│                              │   RQ Queue    │                        │
+│                              │pulse-default  │                        │
+│                              └───┬───┬───┬───┘                        │
+│                     ┌────────────┘   │   └──────────────┐             │
+│                     ▼                ▼                   ▼            │
+│  ┌──────────────────────┐ ┌──────────────┐ ┌───────────────────────┐ │
+│  │ Assessment Engine    │ │ Entity Index │ │ Embed Worker (v0.2)   │ │
+│  │                      │ │ Manager      │ │                        │ │
+│  │ 1. system (rule)     │ │              │ │ SiliconFlow → Qdrant   │ │
+│  │ 2. AI (DeepSeek)     │ │ - upsert     │ │ event_embeddings       │ │
+│  └──────────┬───────────┘ │ - mark stale │ └───────────┬───────────┘ │
+│             │             └──────┬───────┘             │             │
+│             ▼                    ▼                     ▼             │
+│  ┌──────────────────┐ ┌────────────────────────────────────────────┐ │
+│  │ assessments (DB) │ │          Context Compiler                   │ │
+│  └──────────────────┘ │ Redis Lock → pull events + assessments     │ │
+│                       │ → AI summary → archive old → insert new    │ │
+│                       └──────────────┬─────────────────────────────┘ │
+│                                      │                               │
+│  ┌──────────────────────┐           │                                │
+│  │ Workflow Projector   │           │                                │
+│  │ (on *.workflow.*)    │           │                                │
+│  │ → workflow_runs/steps│           │                                │
+│  └──────────────────────┘           ▼                                │
+│                          ┌──────────────────┐                        │
+│                          │ contexts (DB)     │                        │
+│                          │ + decision_outcomes│                      │
+│                          └────────┬─────────┘                        │
+│                                   │                                  │
+│  ★ v0.2 NEW LAYERS ★             │                                  │
+│  ┌────────────────────────────────┼──────────────────────────────────┤
+│  │                    PLANNING ENGINE                                 │
+│  │  POST /plans                                                      │
+│  │    └─ RQ ─▶ LangGraph 4-Node StateGraph                          │
+│  │        ├─ [1] goal_decomposer  (deepseek-v4-pro)                  │
+│  │        ├─ [2] task_generator   (deepseek-v4-flash)                │
+│  │        ├─ [3] prioritizer      (deepseek-v4-flash)                │
+│  │        └─ [4] plan_assembler   (deepseek-v4-pro)                  │
+│  │    └─ Redis Pub/Sub → WebSocket → 前端实时进度                     │
+│  │  plans + plan_tasks 表                                            │
+│  └───────────────────────────────────────────────────────────────────┤
+│                                   │                                  │
+│  ┌────────────────────────────────┼──────────────────────────────────┤
+│  │                    EXECUTION CLOSED LOOP (M6)                      │
+│  │  PUT /tasks/{id}/status                                           │
+│  │    └─ UPDATE task → INSERT Event → Context stale                  │
+│  │    └─ INSERT decision_outcomes (metric_type + metric_value)       │
+│  └───────────────────────────────────────────────────────────────────┤
+│                                   │                                  │
+│  ┌────────────────────────────────┼──────────────────────────────────┤
+│  │                    EVOLUTION LOOP (M2)                             │
+│  │  Scheduler (每日 02:00 UTC)                                       │
+│  │    └─ Drift Detector → assessor_drift_log                        │
+│  │  GET /analytics/drift-log | /model-comparison | /outcome-summary  │
+│  └───────────────────────────────────────────────────────────────────┤
+│                                   │                                  │
+│  ┌────────────────────────────────┼──────────────────────────────────┤
+│  │                    SEMANTIC PIPELINE (M3)                          │
+│  │  Event → SiliconFlow Embedding → Qdrant upsert                    │
+│  │  GET /events/semantic-search  (向量搜索)                           │
+│  │  GET /entities/{id}/similar   (相似实体推荐)                        │
+│  └───────────────────────────────────────────────────────────────────┘
+│                                   │                                  │
+└───────────────────────────────────┼──────────────────────────────────┘
+                                    ▼
+                           ┌─────────────────┐
+                           │  Next.js 前端   │
+                           │  4 页面 + WS    │
+                           │  shadcn/ui Zinc │
+                           └─────────────────┘
 ```
 
-## 数据模型（核心表）
+## 数据模型（全部表）
 
-### events — 归一化事件（只追加，不修改）
+### v0.1 核心表（不变）
 
-```
-id, tenant_id, type, domain, entities(JSONB), payload(JSONB),
-occurred_at, ingested_at, source_type, source_id
-```
+- **raw_events** — 原始事件，partial unique index 去重
+- **events** — 归一化事件，追加不修改
+- **entities** — 被追踪实体，GIN aliases 索引
+- **assessments** — 事件质量评估，`assessor_version` 必填
+- **event_schemas** — 事件类型注册表（17 条 seed）
+- **contexts** — AI 编译摘要，partial unique index（每 anchor 一个 active）
+- **entity_context_index** — 反向索引
 
-- 每行代表"发生了什么"
-- `type` 必须在 `event_schemas` 注册
-- `entities` 是 `[{id, type, name, role}]` JSONB 数组，关联到 `entities` 表
+### v0.1.1 补充表（不变）
 
-### entities — 被追踪的实体
+- **workflow_runs / workflow_steps** — Campaign 生命周期投影
+- **decision_outcomes** — 信号表（v0.2 新增 `metric_type` + `metric_value` 列，`context_id` 改为 nullable）
 
-```
-id, tenant_id, type(person|company|project|topic), name, aliases
-```
+### v0.2 新增表
 
-- Entity 可以手动创建，也可以从事件的 entities 字段自动引用
-- `aliases` 是 GIN 索引数组，支持别名搜索
-
-### assessments — 事件质量评估
-
-```
-id, event_id, assessor_type(system|rule|ai|human), assessment_type,
-score(0-1), reason, assessor_version
-```
-
-- 每个 Event 至少产生 2 条 Assessment：source_reliability (system) + business_relevance (AI)
-- `assessor_version` 必填，用于 v0.2 的 A/B 对比
-
-### contexts — AI 编译的摘要
-
-```
-id, tenant_id, anchor_type(entity|topic), anchor_id,
-status(fresh|stale|rebuilding|archived), summary, timeline, key_entities,
-version, based_on_event_ids, based_on_assessment_ids
-```
-
-- 每个 Entity 同一时间只有 1 个活跃 Context（partial unique index）
-- Version 递增，旧版直接 archive
-
-### workflow_runs / workflow_steps — v0.1.1 投影
-
-从 `sales.workflow.*` 事件实时投影，记录 SalesAgent Campaign 的完整生命周期。
-
-### decision_outcomes — v0.1.1 信号（Evolution Loop 地基）
-
-```
-context_id, context_version, decision_type, outcome_signal,
-signal_source(human|system|rule)
-```
-
-- v0.1 只做 `outcome_signal` label
-- v0.2 加 `metric_type` + `metric_value` 列
+- **plans** — 计划，partial unique index（每 entity 一个 active），status: generating→draft→active→completed/abandoned
+- **plan_tasks** — 计划任务，status: pending→in_progress→done/skipped/failed
+- **assessor_drift_log** — 漂移检测日志，每日 Cron 写入
+- **event_embeddings** — Embedding tracking 表，复合 PK `(event_id, embedding_model)`
 
 ## 关键设计决策
 
 ### 1. 异步管道而非同步
 
-HTTP 请求里只做 DB 写入 + schema 校验（< 50ms）。Assessment AI 调用、Context 重建都在 RQ Worker 里异步执行。好处：
-- 请求不因为 AI 延迟而超时
-- Worker 崩溃不丢事件（事件已持久化，Worker 重试即可）
-- 批量 Assessment 写入减少 DB 往返
+HTTP 请求里只做 DB 写入 + schema 校验（< 50ms）。Assessment AI 调用、Context 重建、Plan 生成、Embedding 全部在 RQ Worker 里异步执行。
 
-### 2. Redis 锁防并发重建
+### 2. Redis 锁防并发
 
-多个 GET /contexts 请求可能同时触发同一 Entity 的重建。Redis `SET NX EX` 保证只有一个 Worker 执行，其他请求直接返回现有数据或 skip。
+Context 重建：`SET NX EX 90s`。Plan 生成通过 `idx_plans_entity_active` 唯一索引保证。Scheduler 每日任务：`SET NX EX 3600`。
 
 ### 3. 懒重建 (Lazy Rebuild)
 
-新事件到来时只标记 Context 为 `stale`，不立即重建。等用户下次查询时才触发。好处：
-- 高频事件不产生大量无效重建（用户可能不查）
-- 重建用的是"最新一批事件"，自然批量
+新事件到来只标记 Context `stale`，用户 GET 时才触发重建。Plan 生成同理——POST /plans 入队前检查 Context 质量，缺失时先重建 Context 再延迟 30s 触发 Plan 生成。
 
-### 4. 去重通过 source_id
+### 4. LangGraph 线性链
 
-`raw_events` 表的 partial unique index `(tenant_id, source_type, source_id) WHERE source_id IS NOT NULL` 保证幂等：
-- 相同事件推两次 → 返回 409 / duplicate，不产生新 event
-- 无 source_id 的事件不去重（允许重复）
+4 个 Node 顺序执行，不分支。Node 1/4 用 `deepseek-v4-pro`（高质量推理），Node 2/3 用 `deepseek-v4-flash`（快速+低成本）。每个 Node 完成后通过 Redis Pub/Sub 推送进度到 WebSocket。
 
-### 5. 租户隔离是显式的
+### 5. Worker → WebSocket IPC：Redis Pub/Sub
 
-不依赖 RLS，所有查询都显式 `WHERE tenant_id = $1`。`tenant_id` 是所有写函数的第一个参数。
+RQ Worker 与 FastAPI 进程隔离，通过 Redis `psubscribe("plan:*:progress")` 桥接。FastAPI lifespan 启动时 `asyncio.create_task` 订阅。
 
-### 6. AI 模型可替换
+### 6. 语义索引独立于核心管道
 
-`config.py` 中的 `DEEPSEEK_BASE_URL` 和 `AI_MODEL` 交换即可切模型。代码全用 OpenAI SDK (`AsyncOpenAI`)，兼容任何 OpenAI-compatible 端点。
+Embedding 失败不影响 Event Ingestion。Embed Worker 是独立的 RQ Job，embed 报错只 log，不回滚 Event 写入。
+
+### 7. 租户隔离是显式的
+
+不依赖 RLS（连接池冲突未解决），所有查询显式 `WHERE tenant_id = $1`。
 
 ## 并发模型
 
 ```
 HTTP 请求 (FastAPI, async)
-  └─ 事务内：INSERT raw_events → validate schema → normalize → INSERT events
-      └─ 事务提交
-          └─ enqueue RQ job
+  └─ 事务内：INSERT raw_events → validate → normalize → INSERT events
+      └─ 事务提交 → enqueue RQ jobs:
+          ├─ process_event_async (assessments + entity_index + workflow)
+          └─ embed_event_job (SiliconFlow → Qdrant)
 
-RQ Worker (sync, 多进程)
-  └─ 单线程消费 job
-      └─ async 子任务：run_assessments + entity_index + workflow_projector
+RQ Worker (sync, 单进程 per container)
+  └─ 单线程消费 job → asyncio.run() → async 子任务
+      ├─ process_event_async
+      ├─ rebuild_context_job
+      ├─ create_plan_job (LangGraph 4-node, timeout 120s)
+      └─ embed_event_job
+
+Scheduler (独立容器, 单实例)
+  └─ APScheduler → daily_drift_check @ 02:00 UTC
+      └─ Redis lock 防重
 ```
 
-## 前端数据流
+## 前端架构
 
 ```
-Next.js 14 (App Router)
-  └─ Client Components ("use client")
-      ├─ /                    → GET /entities + GET /contexts/{id} (per entity)
-      ├─ /entities/[id]       → GET /entities/{id} + GET /contexts/{id}
-      │                          + 5s polling (status=building/rebuilding)
-      │                          + POST /contexts/{id}/rebuild
-      │                          + POST /outcomes
-      └─ /workflows           → GET /workflows
+Next.js 14 (App Router) + shadcn/ui (Zinc)
+  └─ 固定侧边栏布局（220px + main）
+      ├─ /entities      — 实体列表 + 类型过滤 + Context badge
+      ├─ /entities/[id] — 详情 + Context 摘要 + Timeline + 重建 + Outcome 反馈
+      ├─ /plans         — Plan 列表 + 进度条
+      ├─ /plans/[id]    — Plan 详情 + Task 管理（播放/完成/跳过）
+      ├─ /analytics     — 漂移告警面板 + 信号统计
+      └─ /search        — 语义搜索
 
 next.config.js rewrites: /api/pulse/* → http://localhost:8000/*
 ```
 
-## 扩展点 (v0.2)
+## 扩展点 (v0.3)
 
-- `decision_outcomes` 加 `metric_type`, `metric_value` → Evolution Loop
-- 向量数据库（Qdrant / pgvector）→ 语义搜索
-- WebSocket → 实时推送 Context 更新
-- Planning Engine → 基于 Context 的自动化决策
+- RLS 专项（连接池隔离方案确定后）
+- Plan 规则自动触发（积累手动触发数据后）
+- Qdrant `pulse_contexts` Collection（Context 语义搜索）
+- WebSocket 替换 Context 轮询（WS 端点已就绪）
+- Prometheus `/metrics` 端点激活（prometheus-client 已安装）

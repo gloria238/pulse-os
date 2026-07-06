@@ -1,5 +1,9 @@
 import type { Metadata } from "next";
+import { Inter } from "next/font/google";
 import "./globals.css";
+import Sidebar from "@/components/sidebar";
+
+const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
   title: "Pulse OS",
@@ -8,13 +12,12 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
-      <body>
-        <nav className="bg-white border-b px-6 py-3 flex gap-6 text-sm font-medium">
-          <a href="/" className="text-blue-600 hover:underline">Entities</a>
-          <a href="/workflows" className="text-blue-600 hover:underline">Workflows</a>
-        </nav>
-        <main className="container">{children}</main>
+    <html lang="zh">
+      <body className={`${inter.className} bg-zinc-50`}>
+        <div className="flex h-screen overflow-hidden">
+          <Sidebar />
+          <main className="flex-1 overflow-y-auto">{children}</main>
+        </div>
       </body>
     </html>
   );

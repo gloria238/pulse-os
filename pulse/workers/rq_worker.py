@@ -96,3 +96,12 @@ async def _rebuild_context_job(tenant_id_str: str, entity_id_str: str) -> None:
         )
     finally:
         release_lock(tenant_id, entity_id)
+
+
+def create_plan_job(tenant_id_str: str, plan_id_str: str) -> None:
+    """RQ entrypoint — run LangGraph planning graph.
+    Timeout is handled by asyncio.wait_for inside _run_planning_graph (120s).
+    On timeout/error, the plan is marked 'abandoned' so the unique index is freed.
+    """
+    from pulse.services.planning_engine import _run_planning_graph
+    asyncio.run(_run_planning_graph(tenant_id_str, plan_id_str))

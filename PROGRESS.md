@@ -4,110 +4,200 @@
 
 | 阶段 | 状态 | 完成日期 |
 |------|------|---------|
-| Phase 1: 环境与基础设施 | ✅ 完成 | 2026-07-06 |
-| Phase 2: 数据库 Schema | ✅ 完成 | 2026-07-06 |
-| Phase 3: 后端核心 (FastAPI) | ✅ 完成 | 2026-07-06 |
-| Phase 4: 前端 (Next.js 14) | ✅ 完成 | 2026-07-06 |
-| 集成测试 | ⏳ 待 Podman 启动后执行 | — |
-| v0.2 | 📋 规划中 | — |
+| Phase 1: v0.1 环境与基础设施 | ✅ 完成 | 2026-07-06 |
+| Phase 2: v0.1 数据库 Schema | ✅ 完成 | 2026-07-06 |
+| Phase 3: v0.1 后端核心 (FastAPI) | ✅ 完成 | 2026-07-06 |
+| Phase 4: v0.1 前端 (Next.js 14) | ✅ 完成 | 2026-07-06 |
+| **v0.2** | | |
+| M0: API 模型验证 | ✅ 完成 | 2026-07-06 |
+| M1: 数据地基 | ✅ 完成 | 2026-07-06 |
+| M4: Planning 数据层 | ✅ 完成 | 2026-07-06 |
+| M5: Planning LangGraph | ✅ 完成 | 2026-07-06 |
+| M6: 执行闭环 | ✅ 完成 | 2026-07-06 |
+| M2: Evolution Loop | ✅ 完成 | 2026-07-06 |
+| M3: Semantic Pipeline | ✅ 完成 | 2026-07-06 |
+| M7: 前端框架 (shadcn/ui) | ✅ 完成 | 2026-07-06 |
+| v0.3 | 📋 规划中 | — |
 
-## Phase 1: 环境与基础设施 ✅
+---
 
-- [x] `docker-compose.yml` — 4 服务（postgres, redis, api, worker）+ 内存限制
-- [x] `.env.example` + `.env`
-- [x] `pulse/Dockerfile` — Python 3.12-slim
-- [x] `pulse/requirements.txt` — FastAPI 0.111 + SQLAlchemy 2.0 + RQ 1.16 + openai SDK
-- [x] `.gitignore`
+## Phase 1-4: v0.1 + v0.1.1 ✅
 
-## Phase 2: 数据库 Schema ✅
+- [x] 4 服务 docker-compose（postgres, redis, api, worker）
+- [x] 3 个 Alembic 迁移：7+3 张核心表 + 12 seed event_schemas
+- [x] 6 个 Routers：health, ingest, entities, contexts, outcomes, workflows
+- [x] 5 个 Services：normalizer, assessment_engine, context_compiler, entity_index, workflow_projector
+- [x] RQ Worker：process_event_async + rebuild_context_job
+- [x] Next.js 14 前端：Entity 列表 / 详情 + Context 轮询 + Outcome 按钮 + Workflow 列表
+- [x] 核心链路 E2E 验证通过（ingest → dedup → context → fresh）
 
-- [x] `alembic.ini` + `alembic/env.py` — async 迁移引擎
-- [x] **迁移 001** — 7 张核心表：
-  - `raw_events`（带去重 partial unique index）
-  - `events`（带 GIN entities 索引）
-  - `entities`（带 GIN aliases 索引）
-  - `assessments`（CHECK score 0-1, CHECK assessor_type）
-  - `event_schemas`
-  - `entity_context_index`
-  - `contexts`（带 partial unique index: 每 anchor 最多一个 active）
-- [x] **迁移 002** — v0.1.1 补充表：
-  - `workflow_runs`
-  - `workflow_steps`
-  - `decision_outcomes`
-- [x] **迁移 003** — 12 条 seed event_schemas（GitHub, News, Manual, SalesAgent, Workflow）
+## v0.2 Milestones ✅
 
-## Phase 3: 后端核心 ✅
+### M0: API 模型验证
 
-### 配置 & 基础设施
-- [x] `config.py` — pydantic-settings, DeepSeek base_url
-- [x] `db.py` — async SQLAlchemy engine + session factory
+- [x] `deepseek-v4-pro` 聊天可用 ✅
+- [x] `deepseek-v4-flash` 聊天可用 ✅
+- [x] Embedding: SiliconFlow `Qwen/Qwen3-Embedding-4B` dim=1024 ✅
 
-### Models (9)
-- [x] `RawEvent`, `Event`, `Entity`, `Assessment`, `Context`, `EntityContextIndex`, `EventSchema`, `WorkflowRun`, `WorkflowStep`, `DecisionOutcome`
+### M1: 数据地基
 
-### Schemas (3)
-- [x] `event.py` — IngestRequest, IngestResponse, EventSummary/Detail
-- [x] `context.py` — ContextResponse（stale/rebuilding/building/fresh 四种状态）
-- [x] `outcome.py` — OutcomeCreate, OutcomeResponse
+- [x] Migration 004 — `decision_outcomes` metric 列 + `assessor_drift_log` 表
+- [x] Migration 005 — `plans` + `plan_tasks` 表（含 partial unique index）
+- [x] Migration 006 — `event_embeddings` 表（复合 PK: event_id + embedding_model）
+- [x] Migration 007 — 7 条新 event_schemas（plan.* + system.drift.alert）
+- [x] Qdrant 1.9 容器 + volume
+- [x] Scheduler 容器（APScheduler 占位）
+- [x] `requirements.txt` 新增 langgraph, qdrant-client, numpy, websockets, prometheus-client, apscheduler
+- [x] `config.py` 新增 PLANNING_MODEL, EMBEDDING_* , QDRANT_URL, DRIFT_ALERT_THRESHOLD
 
-### Routers (6)
-- [x] `health.py` — `GET /health`（DB + Redis 检查）
-- [x] `ingest.py` — `POST /webhook/{source_type}`（去重 → 校验 → 规范化 → 写入 → RQ 入队）
-- [x] `entities.py` — `GET /entities` + `GET /entities/{id}` + `POST /entities`
-- [x] `contexts.py` — `GET /contexts/{entity_id}`（building/stale 冷启动逻辑）+ `POST /rebuild`
-- [x] `outcomes.py` — `POST /outcomes` + `GET /outcomes`
-- [x] `workflows.py` — `GET /workflows` + `GET /workflows/{run_id}` + `GET /schemas`
+### M4: Planning 数据层
 
-### Services (5)
-- [x] `normalizer.py` — per-source-type 规范化（github/news_rss/manual_input/salesagent）
-- [x] `assessment_engine.py` — system 规则（SOURCE_RELIABILITY_MAP）+ AI DeepSeek 评分 + 批量写入
-- [x] `context_compiler.py` — Redis 锁 → 拉取 events + assessments → AI 摘要 → archive old → insert new
-- [x] `entity_index.py` — upsert index → mark stale
-- [x] `workflow_projector.py` — `*.workflow.*` 事件 → workflow_runs/steps 投影
+- [x] `pulse/models/plan.py` — Plan + PlanTask ORM 模型
+- [x] `pulse/schemas/plan.py` — Pydantic schemas
+- [x] `pulse/routers/plans.py` — 6 个 CRUD 端点
+- [x] `pulse/services/planning_engine.py` — `create_plan_skeleton` + Context 质量判断
+- [x] Plan 生命周期：generating → draft → active → completed / abandoned
+- [x] 去重：同一 Entity 同时最多一个活跃 Plan
 
-### Workers
-- [x] `rq_worker.py` — `process_event_async`（assessments + entity_index + workflow projection）+ `rebuild_context_job`
+### M5: Planning LangGraph
 
-### 入口
-- [x] `main.py` — FastAPI app + lifespan + CORS + router includes
+- [x] `pulse/services/planning_engine.py` — LangGraph 4 节点 StateGraph
+  - [x] Node 1: `goal_decomposer` — 目标 → 子目标（deepseek-v4-pro，~8s）
+  - [x] Node 2: `task_generator` — 子目标 → 任务（deepseek-v4-flash，~20s）
+  - [x] Node 3: `prioritizer` — 任务评分排名（deepseek-v4-flash，~15s）
+  - [x] Node 4: `plan_assembler` — 组装最终计划（deepseek-v4-pro，~10s）
+- [x] `_parse_json_response` — 鲁棒 JSON 提取（code fence + 括号匹配 + `raw_decode`）
+- [x] RQ `create_plan_job` — sync→async 桥接 + 120s 超时 + abandoned writeback
+- [x] `pulse/services/ws_manager.py` — WebSocket ConnectionManager + Redis Pub/Sub
+- [x] `pulse/routers/ws.py` — `WS /ws/plans/{id}` + `WS /ws/contexts/{id}`
+- [x] `asyncio.create_task(subscribe_redis())` on lifespan startup
+- [x] E2E 验证：Goal → 45s 内生成 draft Plan 含 scored tasks ✅
 
-## Phase 4: 前端 ✅
+### M6: 执行闭环
 
-- [x] Next.js 14 App Router + Tailwind
-- [x] `/` — Entity 列表 + 类型过滤 + Context status badge
-- [x] `/entities/[id]` — 详情 + Context 摘要 + Timeline + 手动 Rebuild + Outcome 信号按钮
-- [x] `/workflows` — Workflow Runs 列表 + 成功率
-- [x] Context 状态轮询：5s 间隔，fresh/stale 停止
-- [x] API 反代：`/api/pulse/*` → `localhost:8000`
+- [x] `PUT /tasks/{id}/status` → 完整 6 步链路：
+  1. UPDATE task status
+  2. INSERT event (type: `plan.task.completed`)
+  3. Entity Index → Context stale
+  4. 查找 active Context
+  5. INSERT decision_outcomes (metric_type + metric_value)
+  6. 全部 tasks done → Plan status → completed
+- [x] E2E 验证：Event + decision_outcomes 正确写入 ✅
 
-## 待验证项（需要环境跑通）
+### M2: Evolution Loop
 
-| # | 验收项 | 状态 |
-|---|--------|------|
-| 1 | `docker-compose up` 后 4 服务 healthy | ⏳ 待 Podman |
-| 2 | `POST /webhook/github` → event 写入，重复 source_id → 409 | ⏳ |
-| 3 | `GET /contexts/{entity_id}` 首次 → building → 30s 内 → fresh | ⏳ |
-| 4 | 新 Event ⇒ Context stale ⇒ GET 返回旧版 + 触发重建 | ⏳ |
-| 5 | 并发 10 个重建请求 → DB 只有 1 个 active Context | ⏳ |
-| 6 | 不同 tenant_id 数据隔离 | ⏳ |
-| 7 | SalesAgent Lead 推进 → 10s 内 Pulse events 有记录 | ⏳ |
-| 8 | Relay Worker 重启 → 补发无重复 | ⏳ |
-| 9 | Campaign 完整生命周期 → workflow_runs 有记录 | ⏳ |
-| 10 | Outcome 按钮 → decision_outcomes 有记录 | ⏳ |
-| 11 | 不同 Organization 数据隔离 | ⏳ |
+- [x] `pulse/models/assessor_drift_log.py` — 漂移检测日志模型
+- [x] `pulse/services/drift_detector.py` — 按 assessor_version + decision_type 分组统计
+- [x] `pulse/workers/scheduler.py` — 独立 scheduler 容器，APScheduler @ 02:00 UTC + Redis 锁
+- [x] `pulse/routers/analytics.py` — 3 个分析端点：
+  - [x] `GET /analytics/drift-log`
+  - [x] `GET /analytics/model-comparison`
+  - [x] `GET /analytics/outcome-summary`（含 null_context_count 数据质量追踪）
 
-## 已知问题
+### M3: Semantic Pipeline
 
-- **Podman machine init 网络超时** — quay.io（Podman 镜像源）在中国大陆不稳定。需配置镜像代理或换个时间段重试。备选：Docker Desktop。
-- `deepseek-chat` 模型别名在 **2026-07-24** 弃用，`config.py` 已改用 `deepseek-v4-flash`
+- [x] `pulse/services/embed_service.py` — SiliconFlow embedding + Qdrant upsert + tracking 表
+- [x] `pulse/workers/embed_worker.py` — RQ embed job
+- [x] `pulse/routers/search.py` — `GET /events/semantic-search` + `GET /entities/{id}/similar`
+- [x] `pulse/routers/ingest.py` — 新增 embed_event 入队（独立于 assessment job）
+- [x] E2E 验证：Event → embed dim=1024 → Qdrant → 语义搜索返回结果 ✅
 
-## 下一步 (v0.2)
+### M7: 前端框架
+
+- [x] shadcn/ui 组件：Button, Card, Badge, Skeleton, Separator, Progress
+- [x] 固定侧边栏布局 + 路由高亮
+- [x] PageHeader 通用组件
+- [x] `lib/api.ts` — API 客户端，封装 15 个后端端点
+- [x] 4 个页面：Entities / Plans / Analytics / Search
+- [x] 全部中文化
+- [x] 编译通过，4 个页面全部 200
+
+---
+
+## 服务运行状态
+
+```
+┌──────────────────┬──────┬────────┐
+│      服务        │ 端口 │  状态  │
+├──────────────────┼──────┼────────┤
+│ PostgreSQL 16    │ 5432 │ 运行中 │
+│ Redis 7          │ 6379 │ 运行中 │
+│ Qdrant 1.9       │ 6333 │ 运行中 │
+│ FastAPI API      │ 8000 │ 运行中 │
+│ RQ Worker        │ —    │ 运行中 │
+│ Scheduler        │ —    │ 运行中 │
+│ Next.js 前端     │ 3000 │ 运行中 │
+└──────────────────┴──────┴────────┘
+```
+
+## API 端点总览（v0.2 共 24 个）
+
+```
+# Health
+GET  /health
+
+# Ingestion
+POST /webhook/{source_type}
+
+# Entities
+GET  /entities
+GET  /entities/{id}
+POST /entities
+
+# Contexts
+GET  /contexts/{entity_id}
+POST /contexts/{entity_id}/rebuild
+
+# Outcomes
+POST /outcomes
+GET  /outcomes
+
+# Workflows
+GET  /workflows
+GET  /workflows/{run_id}
+
+# Schema Registry
+GET  /schemas
+GET  /schemas/{type}
+
+# ★ Planning (v0.2)
+POST /plans
+GET  /plans
+GET  /plans/{plan_id}
+PUT  /plans/{plan_id}/activate
+PUT  /plans/{plan_id}/abandon
+PUT  /tasks/{task_id}/status
+
+# ★ Analytics (v0.2)
+GET  /analytics/drift-log
+GET  /analytics/model-comparison
+GET  /analytics/outcome-summary
+
+# ★ Semantic Search (v0.2)
+GET  /events/semantic-search
+GET  /entities/{id}/similar
+
+# WebSocket (v0.2)
+WS   /ws/plans/{plan_id}
+WS   /ws/contexts/{entity_id}
+```
+
+## 已知限制
+
+- DeepSeek 官方 Embedding API 不可用（返回 404），改用 SiliconFlow
+- RLS 未启用（连接池冲突），继续显式 `WHERE tenant_id`
+- Prometheus `/metrics` 端点未激活（prometheus-client 已安装，待配置）
+- Worker 重启后数据库被清空（pgdata volume 持久化已配置）
+- LangGraph priorizer 有时输出被截断（token limit 效应），已用 `_parse_json_response` 鲁棒处理
+
+## 下一步 (v0.3)
 
 | 功能 | 优先级 |
 |------|--------|
-| `decision_outcomes` 加 `metric_type` + `metric_value` | 高 |
-| Qdrant/pgvector 向量检索 | 中 |
-| WebSocket 推送 Context 更新 | 中 |
-| Planning Engine (LangGraph) | 低 |
-| PostgreSQL RLS | 低 |
-| 前端样式（从 v0.1 的"只看数据"升级到正式 UI） | 低 |
+| Plan 规则自动触发（Context 变化满足条件时） | 高 |
+| RLS 专项（连接池隔离方案） | 高 |
+| WebSocket 替换前端 Context 轮询 | 中 |
+| Prometheus `/metrics` 端点激活 | 中 |
+| Qdrant `pulse_contexts` Collection | 低 |
+| Agent Skill 体系 | 低 |
+| Planning Engine 模型 A/B | 低 |

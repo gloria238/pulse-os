@@ -36,14 +36,35 @@ services:
         limits:
           memory: 128M
 
+  qdrant:
+    image: qdrant/qdrant:v1.9.0
+    ports:
+      - "6333:6333"
+      - "6334:6334"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
   api:
     build: ./pulse
     env_file: .env
+    environment:
+      - POSTGRES_URL=postgresql+asyncpg://pulse:changeme@postgres:5432/pulse
+      - REDIS_URL=redis://redis:6379/0
+      - QDRANT_URL=http://qdrant:6333
     ports:
       - "8000:8000"
+    volumes:
+      - ./alembic.ini:/app/alembic.ini
+      - ./alembic:/app/alembic
+      - ./pulse:/app/pulse
     depends_on:
       - postgres
       - redis
+      - qdrant
     command: uvicorn pulse.main:app --host 0.0.0.0 --port 8000 --reload
     deploy:
       resources:
@@ -53,14 +74,39 @@ services:
   worker:
     build: ./pulse
     env_file: .env
+    environment:
+      - POSTGRES_URL=postgresql+asyncpg://pulse:changeme@postgres:5432/pulse
+      - REDIS_URL=redis://redis:6379/0
+      - QDRANT_URL=http://qdrant:6333
+    volumes:
+      - ./pulse:/app/pulse
     depends_on:
       - postgres
       - redis
-    command: rq worker --url ${REDIS_URL} pulse-default
+      - qdrant
+    command: rq worker --url redis://redis:6379/0 pulse-default
     deploy:
       resources:
         limits:
           memory: 512M
 
+  scheduler:
+    build: ./pulse
+    env_file: .env
+    environment:
+      - POSTGRES_URL=postgresql+asyncpg://pulse:changeme@postgres:5432/pulse
+      - REDIS_URL=redis://redis:6379/0
+    volumes:
+      - ./pulse:/app/pulse
+    depends_on:
+      - postgres
+      - redis
+    command: python -m pulse.workers.scheduler
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
 volumes:
   pgdata:
+  qdrant_data:

@@ -23,6 +23,7 @@ from pulse.models.event import Event
 from pulse.models.event_schema import EventSchema
 from pulse.schemas.event import IngestRequest, IngestResponse
 from pulse.services.normalizer import normalize
+from rq import Queue
 
 log = structlog.get_logger()
 router = APIRouter(tags=["ingestion"])
@@ -63,9 +64,7 @@ async def ingest_event(source_type: str, req: IngestRequest):
                 raw_payload=req.payload,
             )
             if req.source_id:
-                insert_stmt = insert_stmt.on_conflict_do_nothing(
-                    constraint="idx_raw_events_dedup"
-                )
+                insert_stmt = insert_stmt.on_conflict_do_nothing()
 
             result = await db.execute(insert_stmt.returning(RawEvent.id))
 
@@ -128,6 +127,20 @@ async def ingest_event(source_type: str, req: IngestRequest):
             )
         except Exception as e:
             log.warning("enqueue.failed", event_id=str(event_id), error=str(e))
+
+        # v0.2 M3: Enqueue embedding job
+        try:
+            embed_text = f"{event.type} {str(event.payload)[:500]}"
+            q = Queue("pulse-default", connection=_get_redis())
+            q.enqueue(
+                "pulse.workers.embed_worker.embed_event_job",
+                str(req.tenant_id),
+                str(event_id),
+                embed_text,
+                job_timeout=60,
+            )
+        except Exception as e:
+            log.warning("embed.enqueue.failed", event_id=str(event_id), error=str(e))
 
         log.info(
             "event.ingested",
